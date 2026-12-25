@@ -1,0 +1,10 @@
+/target/
+node_modules/
+/frontend/dist/
+.vite/
+.vite-temp/
+.svelte-kit/
+coverage/
+.cache/
+*.log
+.DS_Store

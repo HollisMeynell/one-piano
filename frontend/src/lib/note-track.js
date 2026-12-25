@@ -1,0 +1,134 @@
+const COLORS = { web: '#df4b54', physical: '#4382db' };
+const PIXELS_PER_MS = 0.064;
+
+export function createNoteTrack(canvas, keyboard, initialSources) {
+  const context = canvas.getContext('2d');
+  const keyElements = [...keyboard.querySelectorAll('[data-note]')];
+  const keyPositions = new Map();
+  const held = new Map();
+  let released = [];
+  let width = 0;
+  let height = 0;
+  let frame = 0;
+  let destroyed = false;
+
+  function drawBar(note, source, top, bottom, alpha) {
+    const position = keyPositions.get(note);
+    if (!position || position.width <= 0) return;
+
+    const barHeight = Math.max(2, bottom - top);
+    const radius = Math.min(3, position.width / 2, barHeight / 2);
+    context.globalAlpha = alpha;
+    context.fillStyle = COLORS[source];
+    context.beginPath();
+    context.roundRect(position.x, bottom - barHeight, position.width, barHeight, radius);
+    context.fill();
+  }
+
+  function draw(now) {
+    context.clearRect(0, 0, width, height);
+    context.globalAlpha = 1;
+    context.strokeStyle = '#ffffff16';
+    context.lineWidth = 1;
+    context.beginPath();
+    context.moveTo(0, height - 0.5);
+    context.lineTo(width, height - 0.5);
+    context.stroke();
+
+    for (const [note, active] of held) {
+      const duration = Math.max(0, now - active.startedAt);
+      drawBar(note, active.source, height - duration * PIXELS_PER_MS, height, 1);
+    }
+
+    released = released.filter((block) => {
+      const distance = Math.max(0, now - block.releasedAt) * PIXELS_PER_MS;
+      const blockHeight = Math.max(2, block.durationMs * PIXELS_PER_MS);
+      const bottom = height - distance;
+      if (bottom <= 0) return false;
+      drawBar(block.note, block.source, bottom - blockHeight, bottom, 0.82);
+      return true;
+    });
+    context.globalAlpha = 1;
+
+    if (!destroyed && (held.size > 0 || released.length > 0) && frame === 0) {
+      frame = requestAnimationFrame(tick);
+    }
+  }
+
+  function tick(now) {
+    frame = 0;
+    draw(now);
+  }
+
+  function resize() {
+    if (destroyed) return;
+    const canvasRect = canvas.getBoundingClientRect();
+    const ratio = window.devicePixelRatio || 1;
+    width = canvasRect.width;
+    height = canvasRect.height;
+    canvas.width = Math.max(1, Math.round(width * ratio));
+    canvas.height = Math.max(1, Math.round(height * ratio));
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+
+    keyPositions.clear();
+    for (const element of keyElements) {
+      const rect = element.getBoundingClientRect();
+      keyPositions.set(Number(element.dataset.note), {
+        x: rect.left - canvasRect.left,
+        width: rect.width,
+      });
+    }
+    draw(performance.now());
+  }
+
+  function setSources(sources) {
+    if (destroyed) return;
+    const now = performance.now();
+    let changed = false;
+
+    for (const [note, active] of held) {
+      const source = sources.get(note);
+      if (!source) {
+        released.push({
+          note,
+          source: active.source,
+          durationMs: now - active.startedAt,
+          releasedAt: now,
+        });
+        held.delete(note);
+        changed = true;
+      } else if (active.source !== source) {
+        active.source = source;
+        changed = true;
+      }
+    }
+
+    for (const [note, source] of sources) {
+      if (held.has(note)) continue;
+      held.set(note, { startedAt: now, source });
+      changed = true;
+    }
+
+    if (changed && frame === 0) frame = requestAnimationFrame(tick);
+  }
+
+  const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(resize) : null;
+  observer?.observe(canvas);
+  observer?.observe(keyboard);
+  window.addEventListener('resize', resize);
+  resize();
+  setSources(initialSources);
+
+  return {
+    setSources,
+    destroy() {
+      destroyed = true;
+      cancelAnimationFrame(frame);
+      observer?.disconnect();
+      window.removeEventListener('resize', resize);
+      held.clear();
+      released = [];
+      context.clearRect(0, 0, width, height);
+    },
+  };
+}

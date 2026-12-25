@@ -1,0 +1,61 @@
+<script>
+  import { onMount } from 'svelte';
+  import { PIANO_KEYS } from '../lib/music.js';
+  import { createNoteTrack } from '../lib/note-track.js';
+
+  export let sources;
+  export let controls;
+  export let lights;
+
+  let canvas;
+  let keyboard;
+  let noteTrack;
+
+  $: noteTrack?.setSources(sources);
+
+  onMount(() => {
+    noteTrack = createNoteTrack(canvas, keyboard, sources);
+    return () => {
+      noteTrack?.destroy();
+      noteTrack = undefined;
+    };
+  });
+</script>
+
+<div class="keyboard-scroll" role="region" aria-label="88 键键盘, 窄屏可横向滑动" tabindex="0">
+  <div class="keyboard-stage">
+    <canvas class="note-canvas" bind:this={canvas} aria-hidden="true"></canvas>
+    <div class="keyboard" bind:this={keyboard}>
+      {#each PIANO_KEYS as key (key.note)}
+        <button
+          type="button"
+          class="piano-key"
+          class:white={!key.isBlack}
+          class:black={key.isBlack}
+          class:pressed={sources.has(key.note)}
+          class:web={sources.get(key.note) === 'web'}
+          class:physical={sources.get(key.note) === 'physical'}
+          class:lights-unavailable={!lights}
+          style={`--key-left: ${key.left}%; --key-width: ${key.width}%`}
+          data-control-kind="key"
+          data-note={key.note}
+          aria-label={`${key.name}, MIDI ${key.note}${sources.has(key.note) ? ', 已按下' : ''}`}
+          aria-pressed={sources.has(key.note)}
+          title={`${key.name} / MIDI ${key.note}`}
+          on:pointerdown={(event) => controls.pointerDown(event, 'key', key.note)}
+          on:pointermove={controls.pointerMove}
+          on:lostpointercapture={controls.pointerEnd}
+          on:keydown={(event) => controls.keyboardDown(event, 'key', key.note)}
+          on:keyup={(event) => controls.keyboardUp(event, 'key', key.note)}
+          on:blur={() => controls.releaseKeyboard('key', key.note)}
+          on:contextmenu={(event) => event.preventDefault()}
+        >
+          <span class="key-light" aria-hidden="true"></span>
+          {#if key.label}
+            <span class="key-note" aria-hidden="true">{key.label}</span>
+          {/if}
+        </button>
+      {/each}
+    </div>
+  </div>
+</div>
