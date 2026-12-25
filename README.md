@@ -1,6 +1,6 @@
 # The ONE 钢琴网页控制
 
-浏览器显示 88 键钢琴与三个踏板, 实体演奏和网页操作实时同步. Rust 服务监听 `127.0.0.1:3000`, 直接提供 `frontend/dist` 的静态文件.
+浏览器显示 88 键钢琴与三个踏板, 实体演奏和网页操作实时同步. Rust 服务监听 `127.0.0.1:14328`, 直接提供 `frontend/dist` 的静态文件.
 
 ## 运行
 
@@ -12,7 +12,7 @@ npm --prefix frontend run build
 cargo run --release
 ```
 
-打开 `http://127.0.0.1:3000/`. 没有连接钢琴时服务仍可启动, 多个浏览器之间仍可同步网页按键和踏板.
+打开 `http://127.0.0.1:14328/`. 没有连接钢琴时服务仍可启动, 多个浏览器之间仍可同步网页按键和踏板.
 
 部署时先构建前端, 再构建并运行 Rust 程序:
 
@@ -32,7 +32,7 @@ cargo build --release
 npm --prefix frontend run dev
 ```
 
-使用 Vite 输出的地址. 开发配置中的 `/api` 和 `/ws` 代理转发到 `http://127.0.0.1:3000`, 避免开发端口跨域. 部署使用 `npm --prefix frontend run build` 生成 `frontend/dist`, 不需要单独部署前端服务器.
+使用 Vite 输出的地址. 开发配置中的 `/api` 和 `/ws` 代理转发到 `http://127.0.0.1:14328`, 避免开发端口跨域. 部署使用 `npm --prefix frontend run build` 生成 `frontend/dist`, 不需要单独部署前端服务器.
 
 ## MIDI 设备
 
@@ -77,9 +77,9 @@ PIANO_PORT="The ONE" cargo run --release
 
 ## HTTP 和 WebSocket
 
-`GET /api/state` 返回当前完整状态. 地址为 `http://127.0.0.1:3000/api/state`. HTTP 读取不会持有任何按键或踏板.
+`GET /api/state` 返回当前完整状态. 地址为 `http://127.0.0.1:14328/api/state`. HTTP 读取不会持有任何按键或踏板.
 
-`WS /ws` 使用 JSON. 地址为 `ws://127.0.0.1:3000/ws`.
+`WS /ws` 使用 JSON. 地址为 `ws://127.0.0.1:14328/ws`.
 
 网页按下或松开琴键:
 

@@ -125,6 +125,7 @@ button:focus-visible,
 
 .playback-file {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 14px;
   min-width: 0;
@@ -148,6 +149,11 @@ button:focus-visible,
   color: #4b5355;
   font-size: 12px;
   cursor: pointer;
+}
+
+.import-button.recording {
+  color: #b32626;
+  border-color: currentColor;
 }
 
 .import-mark {

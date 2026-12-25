@@ -53,6 +53,7 @@
 
   <PlaybackPanel
     playback={$playback}
+    recording={$pianoState.recording}
     connection={$connection}
     received={$receivedState}
     onImport={session.applyImport}

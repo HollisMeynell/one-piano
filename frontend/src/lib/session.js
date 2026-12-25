@@ -84,6 +84,7 @@ export function createSession() {
     pianoState.set({
       connected: message.connected,
       lights: message.lights,
+      recording: message.recording === true,
       keys: [...keys].map(([note, source]) => ({ id: note, source })),
       pedals: [...pedals].map(([pedal, source]) => ({ id: pedal, source })),
     });

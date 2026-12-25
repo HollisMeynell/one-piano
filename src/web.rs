@@ -36,6 +36,7 @@ pub fn router(app: App) -> Router {
             "/api/playback",
             post(upload_playback).layer(DefaultBodyLimit::max(playback::MAX_FILE_BYTES)),
         )
+        .route("/api/recording/{action}", post(recording))
         .route("/ws", any(upgrade))
         .with_state(app)
         .fallback_service(ServeDir::new(dist))
@@ -55,6 +56,33 @@ struct PlaybackInfo {
 #[derive(Serialize)]
 struct ErrorResponse {
     error: String,
+}
+
+async fn recording(
+    AxumState(app): AxumState<App>,
+    axum::extract::Path(action): axum::extract::Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    if !same_origin(&headers) {
+        return (StatusCode::FORBIDDEN, "不允许跨源录制").into_response();
+    }
+    let start = match action.as_str() {
+        "start" => true,
+        "stop" => false,
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    match app.recording(start).await {
+        Ok(None) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Some(file)) => (
+            [(
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=recording.json",
+            )],
+            Json(file),
+        )
+            .into_response(),
+        Err(error) => (StatusCode::CONFLICT, error).into_response(),
+    }
 }
 
 async fn upload_playback(

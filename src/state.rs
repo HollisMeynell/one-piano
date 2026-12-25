@@ -81,6 +81,7 @@ pub struct State {
     pub keys: Vec<KeyState>,
     pub pedals: Vec<PedalState>,
     pub playback: Snapshot,
+    pub recording: bool,
 }
 
 impl State {
@@ -98,6 +99,7 @@ impl State {
             keys,
             pedals,
             playback,
+            recording: false,
         }
     }
 
@@ -129,7 +131,7 @@ pub struct Model {
     web_keys: [usize; KEY_COUNT],
     web_key_velocities: [u8; KEY_COUNT],
     web_pedals: [usize; 3],
-    physical_keys: [[bool; KEY_COUNT]; 16],
+    physical_keys: [[u8; KEY_COUNT]; 16],
     physical_pedals: [[bool; 3]; 16],
 }
 
@@ -142,7 +144,7 @@ impl Default for Model {
             web_keys: [0; KEY_COUNT],
             web_key_velocities: [0; KEY_COUNT],
             web_pedals: [0; 3],
-            physical_keys: [[false; KEY_COUNT]; 16],
+            physical_keys: [[0; KEY_COUNT]; 16],
             physical_pedals: [[false; 3]; 16],
         }
     }
@@ -255,21 +257,21 @@ impl Model {
 
     pub fn clear_physical(&mut self) {
         for channel in &mut self.physical_keys {
-            channel.fill(false);
+            channel.fill(0);
         }
         for channel in &mut self.physical_pedals {
             channel.fill(false);
         }
     }
 
-    pub fn physical_note(&mut self, channel: u8, note: u8, down: bool) {
+    pub fn physical_note(&mut self, channel: u8, note: u8, velocity: u8) {
         if !self.connected || channel >= 16 {
             return;
         }
         let Some(index) = key_index(note) else {
             return;
         };
-        self.physical_keys[channel as usize][index] = down;
+        self.physical_keys[channel as usize][index] = velocity.min(127);
     }
 
     pub fn physical_pedal(&mut self, channel: u8, controller: u8, value: u8) {
@@ -338,8 +340,16 @@ impl Model {
         }
     }
 
+    pub fn key_velocity(&self, index: usize) -> u8 {
+        self.physical_keys
+            .iter()
+            .map(|channel| channel[index])
+            .find(|&velocity| velocity != 0)
+            .unwrap_or(self.web_key_velocities[index])
+    }
+
     fn key_source(&self, index: usize) -> Option<Source> {
-        if self.physical_keys.iter().any(|channel| channel[index]) {
+        if self.physical_keys.iter().any(|channel| channel[index] != 0) {
             Some(Source::Physical)
         } else if self.web_key(index) {
             Some(Source::Web)
@@ -348,7 +358,7 @@ impl Model {
         }
     }
 
-    fn pedal_source(&self, pedal: Pedal) -> Option<Source> {
+    pub fn pedal_source(&self, pedal: Pedal) -> Option<Source> {
         let index = pedal.index();
         if self.physical_pedals.iter().any(|channel| channel[index]) {
             Some(Source::Physical)

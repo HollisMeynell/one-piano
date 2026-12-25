@@ -1,23 +1,23 @@
 use super::{Event, Score, Target, MAX_FILE_BYTES};
 use crate::state::{Pedal, FIRST_NOTE, LAST_NOTE};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 const MAX_EVENTS: usize = 50_000;
 const MAX_DURATION_MS: u64 = 2 * 60 * 60 * 1000;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct File {
-    version: u64,
-    title: String,
+pub struct File {
+    pub(super) version: u64,
+    pub(super) title: String,
     #[serde(rename = "durationMs")]
-    duration_ms: u64,
-    events: Vec<FileEvent>,
+    pub(super) duration_ms: u64,
+    pub(super) events: Vec<FileEvent>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
-enum FileEvent {
+pub(super) enum FileEvent {
     Key {
         note: u8,
         velocity: u8,

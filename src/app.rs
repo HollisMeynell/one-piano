@@ -1,6 +1,6 @@
 use crate::{
     midi::{Command, Event},
-    playback::{Action as PlaybackAction, Player, Score},
+    playback::{Action as PlaybackAction, Player, Recording, RecordingFile, Score},
     state::{ClientMessage, Model, State, PLAYBACK_CLIENT},
     sync::MidiSync,
 };
@@ -22,6 +22,10 @@ enum Action {
     LoadPlayback {
         score: Score,
         reply: oneshot::Sender<Result<(String, u64), String>>,
+    },
+    Recording {
+        start: bool,
+        reply: oneshot::Sender<Result<Option<RecordingFile>, &'static str>>,
     },
     Midi(Event),
     Shutdown {
@@ -48,6 +52,7 @@ impl App {
             model: Model::default(),
             midi: MidiSync::new(midi_commands),
             player: Player::default(),
+            recording: None,
             connected_clients: 0,
             next_client_id: 1,
         };
@@ -69,6 +74,14 @@ impl App {
             .send(Action::LoadPlayback { score, reply })
             .map_err(|_| "状态服务已停止".to_owned())?;
         receiver.await.map_err(|_| "状态服务已停止".to_owned())?
+    }
+
+    pub async fn recording(&self, start: bool) -> Result<Option<RecordingFile>, &'static str> {
+        let (reply, receiver) = oneshot::channel();
+        self.actions
+            .send(Action::Recording { start, reply })
+            .map_err(|_| "状态服务已停止")?;
+        receiver.await.map_err(|_| "状态服务已停止")?
     }
 
     pub async fn connect(&self) -> Option<Connection> {
@@ -147,6 +160,7 @@ struct Actor {
     model: Model,
     midi: MidiSync,
     player: Player,
+    recording: Option<Recording>,
     connected_clients: usize,
     next_client_id: u64,
 }
@@ -199,7 +213,7 @@ impl Actor {
                         self.stop_playback(now);
                     } else {
                         self.player.control(action, now);
-                        self.apply_playback_changes();
+                        self.apply_playback_changes(now);
                     }
                 }
                 input => self.model.web_input(client_id, input),
@@ -215,10 +229,24 @@ impl Actor {
                 let result = (score.title.clone(), score.duration_ms);
                 self.stop_playback(now);
                 self.player.load(score);
-                self.apply_playback_changes();
+                self.apply_playback_changes(now);
                 self.midi.update(&self.model);
                 self.publish(now);
                 let _ = reply.send(Ok(result));
+                return true;
+            }
+            Action::Recording { start, reply } => {
+                let result = match (start, self.recording.is_some()) {
+                    (true, true) => Err("正在录制，不能重复开始"),
+                    (false, false) => Err("尚未开始录制"),
+                    (true, false) => {
+                        self.recording = Some(Recording::new(now));
+                        Ok(None)
+                    }
+                    (false, true) => Ok(self.recording.take().map(|r| r.finish(now))),
+                };
+                self.publish(now);
+                let _ = reply.send(result);
                 return true;
             }
             Action::Midi(event) => match event {
@@ -232,9 +260,10 @@ impl Actor {
                     channel,
                     note,
                     down,
-                    ..
+                    velocity,
                 } => {
-                    self.model.physical_note(channel, note, down);
+                    self.model
+                        .physical_note(channel, note, if down { velocity } else { 0 });
                 }
                 Event::Pedal {
                     channel,
@@ -271,30 +300,92 @@ impl Actor {
         true
     }
 
-    fn apply_playback_changes(&mut self) {
+    fn apply_playback_changes(&mut self, now: Instant) {
         for change in self.player.take_changes() {
             self.model.playback_input(change);
+            // 一次推进可能包含同一琴键的松开和再次按下。
+            if let Some(recording) = &mut self.recording {
+                recording.capture(&self.model, now);
+            }
             self.midi.update(&self.model);
         }
     }
 
     fn advance_playback(&mut self, now: Instant) {
         self.player.advance(now);
-        self.apply_playback_changes();
+        self.apply_playback_changes(now);
     }
 
     fn stop_playback(&mut self, now: Instant) {
         self.player.control(PlaybackAction::Stop, now);
-        self.apply_playback_changes();
+        self.apply_playback_changes(now);
         self.model.remove_client(PLAYBACK_CLIENT);
         self.midi.update(&self.model);
     }
 
     fn publish(&mut self, now: Instant) {
-        let next = self.model.state(self.player.snapshot(now));
+        if let Some(recording) = &mut self.recording {
+            recording.capture(&self.model, now);
+        }
+        let mut next = self.model.state(self.player.snapshot(now));
+        next.recording = self.recording.is_some();
         if next != self.published {
             self.states.send_replace(next.clone());
             self.published = next;
         }
     }
+}
+
+#[tokio::test]
+async fn recording_round_trip() {
+    use crate::{
+        playback::{parse, Target},
+        state::Pedal,
+    };
+    let (tx, _rx) = std::sync::mpsc::channel();
+    let app = App::start(tx);
+    let client = app.connect().await.unwrap();
+    let score = parse(br#"{"version":1,"title":"test","durationMs":5000,"events":[{"type":"key","note":64,"velocity":41,"startMs":0,"endMs":5000}]}"#).unwrap();
+    app.load_playback(score).await.unwrap();
+    app.actions
+        .send(Action::Midi(Event::Status {
+            connected: true,
+            lights: false,
+        }))
+        .unwrap();
+    app.actions
+        .send(Action::Midi(Event::Note {
+            channel: 0,
+            note: 60,
+            velocity: 113,
+            down: true,
+        }))
+        .unwrap();
+    app.recording(true).await.unwrap();
+    assert!(app.state().recording);
+    assert!(app.recording(true).await.is_err());
+    client.apply(ClientMessage::Playback {
+        action: PlaybackAction::Play,
+    });
+    client.apply(ClientMessage::Pedal {
+        pedal: Pedal::Sustain,
+        down: true,
+    });
+    let file = app.recording(false).await.unwrap().unwrap();
+    assert!(!app.state().recording);
+    let score = parse(&serde_json::to_vec(&file).unwrap()).unwrap();
+    let starts: Vec<_> = score
+        .events
+        .iter()
+        .filter(|e| e.down)
+        .map(|e| (e.target, e.velocity))
+        .collect();
+    assert_eq!(
+        starts,
+        [
+            (Target::Key(60), 113),
+            (Target::Key(64), 41),
+            (Target::Pedal(Pedal::Sustain), 0)
+        ]
+    );
 }

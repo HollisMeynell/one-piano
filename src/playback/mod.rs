@@ -1,5 +1,9 @@
 mod player;
+mod recording;
 mod validation;
+
+pub use recording::Recording;
+pub use validation::File as RecordingFile;
 
 pub use player::Player;
 

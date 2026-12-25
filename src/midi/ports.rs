@@ -27,6 +27,49 @@ impl PortSelector {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub(super) fn open_raw(selector: &PortSelector) -> std::io::Result<Option<super::Port>> {
+    use std::fs::{self, OpenOptions};
+    use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
+
+    if !selector.matches("The ONE Piano") {
+        return Ok(None);
+    }
+    let mut found = None;
+    for entry in fs::read_dir("/sys/class/sound")? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let node = name.to_string_lossy();
+        if !node.starts_with("midiC") || !node.ends_with("D0") {
+            continue;
+        }
+        let path = entry.path().canonicalize()?;
+        let Some(usb) = path.ancestors().find(|p| p.join("idVendor").exists()) else {
+            continue;
+        };
+        if fs::read_to_string(usb.join("idVendor"))?.trim() != "0a67"
+            || fs::read_to_string(usb.join("idProduct"))?.trim() != "3f13"
+        {
+            continue;
+        }
+        if found.is_some() {
+            return Err(std::io::Error::other("multiple The ONE MIDI devices"));
+        }
+        let file = OpenOptions::new().read(true).write(true)
+            .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+            .open(std::path::Path::new("/dev/snd").join(&name))?;
+        let meta = file.metadata()?;
+        let dev = format!("116:{}", libc::minor(meta.rdev()));
+        if !meta.file_type().is_char_device() || libc::major(meta.rdev()) != 116
+            || fs::read_to_string(path.join("dev"))?.trim() != dev
+        {
+            return Err(std::io::Error::other("unexpected MIDI device node"));
+        }
+        found = Some(super::Port::Raw(file));
+    }
+    Ok(found)
+}
+
 pub struct MidiPorts {
     pub midi_in: MidiInput,
     pub midi_out: MidiOutput,

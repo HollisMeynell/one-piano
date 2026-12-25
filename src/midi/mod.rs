@@ -135,17 +135,25 @@ fn receive_input(_: u64, bytes: &[u8], callback: &mut InputCallback) {
     }
 }
 
+enum Port {
+    Midi {
+        probe_in: MidiInput,
+        probe_out: MidiOutput,
+        _input_connection: MidiInputConnection<InputCallback>,
+        output_connection: MidiOutputConnection,
+        output_name: String,
+        input_id: String,
+        output_id: String,
+    },
+    #[cfg(target_os = "linux")]
+    Raw(std::fs::File),
+}
+
 struct Connection {
     generation: u64,
     selector: PortSelector,
-    probe_in: MidiInput,
-    probe_out: MidiOutput,
-    input_connection: Option<MidiInputConnection<InputCallback>>,
-    output_connection: Option<MidiOutputConnection>,
+    port: Port,
     input_name: String,
-    output_name: String,
-    input_id: String,
-    output_id: String,
     packets: Receiver<InputPacket>,
     input_control: Arc<InputControl>,
     parser: MidiParser,
@@ -170,24 +178,6 @@ impl Connection {
         generation: u64,
         events: &mut StatusReporter,
     ) -> Result<Option<Self>, String> {
-        let MidiPorts {
-            mut midi_in,
-            midi_out,
-            input_port,
-            output_port,
-            input_name,
-            output_name,
-            input_id,
-            output_id,
-        } = match ports::select(selector)? {
-            Some(ports) => ports,
-            None => return Ok(None),
-        };
-        let probe_in = MidiInput::new("piano-self-midi-probe-in")
-            .map_err(|e| format!("MIDI input probe: {e:?}"))?;
-        let probe_out = MidiOutput::new("piano-self-midi-probe-out")
-            .map_err(|e| format!("MIDI output probe: {e:?}"))?;
-
         let (packets, receiver) = mpsc::sync_channel(CALLBACK_PACKETS);
         let input_control = Arc::new(InputControl {
             active: AtomicBool::new(true),
@@ -195,41 +185,78 @@ impl Connection {
             overflow: AtomicBool::new(false),
             handshake_allowed: AtomicBool::new(false),
         });
-        midi_in.ignore(Ignore::None);
-        let input_connection = midi_in
-            .connect(
-                &input_port,
-                "piano-self-midi-input",
-                receive_input,
-                InputCallback {
-                    packets,
-                    control: Arc::clone(&input_control),
-                },
-            )
-            .map_err(|e| format!("MIDI input connection: {e:?}"))?;
-
-        // 先注册接收回调, 再打开发送端和发送厂商请求.
-        let output_connection = match midi_out.connect(&output_port, "piano-self-midi-output") {
-            Ok(connection) => connection,
-            Err(e) => {
-                input_control.active.store(false, Ordering::Release);
-                input_connection.close();
-                return Err(format!("MIDI output connection: {e:?}"));
+        #[cfg(target_os = "linux")]
+        let raw = if !std::path::Path::new("/dev/snd/seq").exists() {
+            match ports::open_raw(selector).map_err(|e| format!("Raw MIDI: {e}"))? {
+                Some(port) => Some(port),
+                None => return Ok(None),
             }
+        } else {
+            None
         };
+        #[cfg(not(target_os = "linux"))]
+        let raw: Option<Port> = None;
+        let (port, input_name) = if let Some(port) = raw {
+            (port, "The ONE Piano".to_owned())
+        } else {
+            let MidiPorts {
+                mut midi_in,
+                midi_out,
+                input_port,
+                output_port,
+                input_name,
+                output_name,
+                input_id,
+                output_id,
+            } = match ports::select(selector)? {
+                Some(ports) => ports,
+                None => return Ok(None),
+            };
+            let probe_in = MidiInput::new("piano-self-midi-probe-in")
+                .map_err(|e| format!("MIDI input probe: {e:?}"))?;
+            let probe_out = MidiOutput::new("piano-self-midi-probe-out")
+                .map_err(|e| format!("MIDI output probe: {e:?}"))?;
 
+            midi_in.ignore(Ignore::None);
+            let input_connection = midi_in
+                .connect(
+                    &input_port,
+                    "piano-self-midi-input",
+                    receive_input,
+                    InputCallback {
+                        packets,
+                        control: Arc::clone(&input_control),
+                    },
+                )
+                .map_err(|e| format!("MIDI input connection: {e:?}"))?;
+
+            // 先注册接收回调, 再打开发送端和发送厂商请求.
+            let output_connection = match midi_out.connect(&output_port, "piano-self-midi-output") {
+                Ok(connection) => connection,
+                Err(e) => {
+                    input_control.active.store(false, Ordering::Release);
+                    input_connection.close();
+                    return Err(format!("MIDI output connection: {e:?}"));
+                }
+            };
+
+            let port = Port::Midi {
+                probe_in,
+                probe_out,
+                _input_connection: input_connection,
+                output_connection,
+                output_name,
+                input_id,
+                output_id,
+            };
+            (port, input_name)
+        };
         let now = Instant::now();
         let mut connection = Self {
             generation,
             selector: selector.clone(),
-            probe_in,
-            probe_out,
-            input_connection: Some(input_connection),
-            output_connection: Some(output_connection),
+            port,
             input_name,
-            output_name,
-            input_id,
-            output_id,
             packets: receiver,
             input_control,
             parser: MidiParser::default(),
@@ -392,26 +419,40 @@ impl Connection {
     }
 
     fn ports_alive(&self) -> bool {
-        let input_alive = self
-            .probe_in
-            .find_port_by_id(self.input_id.clone())
-            .and_then(|port| self.probe_in.port_name(&port).ok())
-            .map(|name| name == self.input_name)
-            .unwrap_or(false);
-        let output_alive = self
-            .probe_out
-            .find_port_by_id(self.output_id.clone())
-            .and_then(|port| self.probe_out.port_name(&port).ok())
-            .map(|name| name == self.output_name)
-            .unwrap_or(false);
-        input_alive && output_alive
+        match &self.port {
+            Port::Midi { probe_in, probe_out, input_id, output_id, output_name, .. } => {
+                probe_in.find_port_by_id(input_id.clone())
+                    .and_then(|p| probe_in.port_name(&p).ok()).as_ref() == Some(&self.input_name)
+                    && probe_out.find_port_by_id(output_id.clone())
+                        .and_then(|p| probe_out.port_name(&p).ok()).as_ref() == Some(output_name)
+            }
+            #[cfg(target_os = "linux")]
+            Port::Raw(_) => true, // 拔出后 read 返回 EOF 或设备错误。
+        }
     }
 
     fn receive(&mut self, events: &mut StatusReporter) -> bool {
         for _ in 0..CALLBACK_PACKETS {
-            let packet = match self.packets.try_recv() {
-                Ok(packet) => packet,
-                Err(_) => break,
+            let packet = match &mut self.port {
+                Port::Midi { .. } => match self.packets.try_recv() {
+                    Ok(packet) => packet,
+                    Err(_) => break,
+                },
+                #[cfg(target_os = "linux")]
+                Port::Raw(file) => {
+                    use std::io::{ErrorKind, Read};
+                    let mut bytes = [0; CALLBACK_BYTES];
+                    match file.read(&mut bytes) {
+                        Ok(0) => return false,
+                        Ok(len) => InputPacket {
+                            bytes, len,
+                            handshake_allowed: self.input_control.handshake_allowed.load(Ordering::Acquire),
+                        },
+                        Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+                        Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                        Err(_) => return false,
+                    }
+                }
             };
             let now = Instant::now();
             for &byte in &packet.bytes[..packet.len] {
@@ -631,11 +672,12 @@ impl Connection {
     }
 
     fn send_output(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let output = self
-            .output_connection
-            .as_mut()
-            .ok_or_else(|| "MIDI output is closed".to_owned())?;
-        output.send(bytes).map_err(|e| format!("MIDI send: {e:?}"))
+        match &mut self.port {
+            Port::Midi { output_connection, .. } => output_connection
+                .send(bytes).map_err(|e| format!("MIDI send: {e:?}")),
+            #[cfg(target_os = "linux")]
+            Port::Raw(file) => std::io::Write::write_all(file, bytes).map_err(|e| e.to_string()),
+        }
     }
 
     fn close(&mut self, events: &mut StatusReporter) {
@@ -651,12 +693,6 @@ impl Connection {
         self.handshake = Handshake::Degraded;
 
         self.cleanup_output();
-        if let Some(input) = self.input_connection.take() {
-            input.close();
-        }
-        if let Some(output) = self.output_connection.take() {
-            output.close();
-        }
         events.update(false, false);
     }
 
@@ -861,4 +897,25 @@ fn worker(
             next_attempt = Instant::now() + RECONNECT_INTERVAL;
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires exclusive access to a connected The ONE piano"]
+fn piano_handshake() {
+    let (events, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+    let commands = start(events);
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let mut ready = false;
+    while Instant::now() < deadline {
+        if let Ok(Event::Status { connected: true, lights: true }) = receiver.try_recv() {
+            ready = true;
+            break;
+        }
+        thread::sleep(POLL_INTERVAL);
+    }
+    let (ack, done) = mpsc::channel();
+    commands.send(Command::Shutdown(ack)).unwrap();
+    done.recv_timeout(Duration::from_secs(3)).unwrap();
+    assert!(ready, "MIDI handshake timed out");
 }

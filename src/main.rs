@@ -25,15 +25,15 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let app = App::start(midi_commands);
     let midi_events = tokio::spawn(app::forward_midi(app.clone(), receiver));
 
-    let server_result = match TcpListener::bind(("127.0.0.1", 3000)).await {
+    let server_result = match TcpListener::bind(("127.0.0.1", 14328)).await {
         Ok(listener) => {
-            info!("服务已启动: http://127.0.0.1:3000");
+            info!("服务已启动: http://127.0.0.1:14328");
             axum::serve(listener, web::router(app.clone()))
                 .with_graceful_shutdown(shutdown_signal(app.clone()))
                 .await
         }
         Err(error) => {
-            error!(%error, "无法监听 127.0.0.1:3000");
+            error!(%error, "无法监听 127.0.0.1:14328");
             Err(error)
         }
     };

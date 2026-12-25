@@ -3,6 +3,8 @@
   import { formatTime, importErrorText, PLAYBACK_LABELS } from '../lib/playback.js';
 
   export let playback;
+  export let recording = false;
+  let recordingPending = false;
   export let connection;
   export let received;
   export let onImport;
@@ -22,6 +24,27 @@
   $: canStop = canControl && ['playing', 'paused'].includes(playback.status);
   $: progressMax = Math.max(1, playback.durationMs);
   $: progressValue = Math.min(playback.positionMs, progressMax);
+
+  async function toggleRecording() {
+    const action = recording ? 'stop' : 'start';
+    recordingPending = true;
+    actionError = '';
+    try {
+      const response = await fetch(`/api/recording/${action}`, { method: 'POST' });
+      if (!response.ok) throw new Error(await response.text());
+      if (action === 'stop') {
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(await response.blob());
+        link.download = `recording-${Date.now()}.json`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      }
+    } catch (error) {
+      actionError = error.message || '录制操作失败';
+    } finally {
+      recordingPending = false;
+    }
+  }
 
   async function importFile(event) {
     const input = event.currentTarget;
@@ -86,6 +109,15 @@
 
 <section class="playback-panel" aria-label="乐曲播放">
   <div class="playback-file">
+    <button
+      type="button"
+      class="import-button"
+      class:recording
+      disabled={!canControl || recordingPending}
+      on:click={toggleRecording}
+    >
+      {recording ? '结束录制并下载' : '开始录制'}
+    </button>
     <input
       class="file-input"
       type="file"
@@ -132,7 +164,7 @@
     <span class="playback-time">{formatTime(playback.durationMs)}</span>
   </div>
 
-  {#if importError || actionError}
-    <p class="playback-error" role="alert">{importError || actionError}</p>
+  {#if actionError || importError}
+    <p class="playback-error" role="alert">{actionError || importError}</p>
   {/if}
 </section>
