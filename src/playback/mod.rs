@@ -34,12 +34,26 @@ impl Score {
 }
 
 #[derive(Deserialize, Clone, Copy, Debug)]
-#[serde(rename_all = "lowercase")]
+#[serde(
+    tag = "action",
+    rename_all = "lowercase",
+    rename_all_fields = "camelCase"
+)]
 pub enum Action {
     Play,
     Pause,
     Resume,
     Stop,
+    Seek { position_ms: u64 },
+    Speed { speed_percent: u16 },
+    Loop { range: Option<LoopRange> },
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LoopRange {
+    pub start_ms: u64,
+    pub end_ms: u64,
 }
 
 #[derive(Default, Clone, Copy, Debug, Serialize, PartialEq, Eq)]
@@ -60,6 +74,8 @@ pub struct Snapshot {
     pub status: Status,
     pub position_ms: u64,
     pub duration_ms: u64,
+    pub speed_percent: u16,
+    pub loop_range: Option<LoopRange>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

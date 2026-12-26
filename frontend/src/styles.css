@@ -204,7 +204,8 @@ button:focus-visible,
   gap: 7px;
 }
 
-.playback-controls button {
+.playback-controls button,
+.practice select {
   min-width: 58px;
   min-height: 38px;
   padding: 0 10px;
@@ -244,7 +245,7 @@ button:focus-visible,
   display: flex;
   align-items: center;
   gap: 12px;
-  grid-column: 1 / -1;
+  min-width: 0;
 }
 
 .playback-time {
@@ -258,32 +259,21 @@ button:focus-visible,
   text-align: right;
 }
 
-.playback-timeline progress {
-  appearance: none;
+.playback-timeline input {
   flex: 1;
-  width: 100%;
-  height: 4px;
-  overflow: hidden;
-  border: 0;
-  border-radius: 4px;
-  background: #e8eae3;
-  color: #789487;
+  min-width: 0;
+  height: 32px;
+  margin: 0;
   accent-color: #789487;
+  touch-action: none;
+  cursor: pointer;
 }
 
-.playback-timeline progress::-webkit-progress-bar {
-  border-radius: 4px;
-  background: #e8eae3;
-}
-
-.playback-timeline progress::-webkit-progress-value {
-  border-radius: 4px;
-  background: #789487;
-}
-
-.playback-timeline progress::-moz-progress-bar {
-  border-radius: 4px;
-  background: #789487;
+.practice {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .playback-error {
@@ -409,7 +399,8 @@ button:focus-visible,
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
-  touch-action: pan-x pinch-zoom;
+  touch-action: none;
+  -webkit-touch-callout: none;
   cursor: pointer;
 }
 
@@ -817,6 +808,67 @@ button:focus-visible,
   .pedals {
     gap: 7px;
   }
+}
+
+.rotate-prompt {
+  display: none;
+}
+
+@media (pointer: coarse) and (max-width: 600px) and (orientation: portrait) {
+  .app-shell { display: none; }
+
+  .rotate-prompt {
+    display: grid;
+    place-items: center;
+    height: 100dvh;
+    background: #20242a;
+    color: #eeeee9;
+  }
+}
+
+@media (pointer: coarse) {
+  .keyboard-stage { min-width: 1456px; }
+  .note-canvas { touch-action: pan-x; }
+}
+
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 600px) {
+  .app-shell { padding: 4px 8px; }
+  .page-header, .playback-label, .instrument-heading, .activity-label { display: none; }
+
+  .playback-panel {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 3px 10px;
+    padding: 4px 8px;
+    margin-bottom: 4px;
+  }
+
+  .playback-file { flex-wrap: nowrap; gap: 6px; }
+  .playback-controls, .playback-timeline { gap: 4px; }
+  .playback-controls button, .import-button, .practice select {
+    min-height: 34px;
+    min-width: 44px;
+    padding: 0 6px;
+    white-space: nowrap;
+  }
+
+  .keyboard-scroll { padding: 0 4px; scrollbar-width: none; }
+  .keyboard-scroll::-webkit-scrollbar { display: none; }
+  .note-canvas { height: max(42px, calc(38dvh - 75px)); }
+  .keyboard { height: 37dvh; aspect-ratio: auto; }
+  .instrument-bottom {
+    flex-direction: row;
+    align-items: center;
+    gap: 14px;
+    padding: 4px 10px;
+  }
+
+  .pedals { width: 42%; flex: none; gap: 6px; }
+  .pedal-button { padding: 3px; min-height: 60px; }
+  .pedal-illustration { height: 30px; }
+  .activity { flex: 0 1 auto; padding: 0; border: none; text-align: right; }
+  .activity-values { margin: 0; justify-content: flex-end; }
+  .activity-values strong { font-size: 16px; }
+  .sync-note { margin: 2px 0 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

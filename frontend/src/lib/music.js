@@ -63,7 +63,7 @@ export function isPedal(pedal) {
 }
 
 export function emptyPianoState() {
-  return { connected: false, lights: false, keys: [], pedals: [] };
+  return { connected: false, lights: false, keys: new Map(), pedals: [] };
 }
 
 export function displaySources(items, localHeld) {

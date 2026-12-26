@@ -7,7 +7,7 @@ export const PLAYBACK_LABELS = {
 };
 
 export function emptyPlaybackState() {
-  return { title: '', status: 'empty', positionMs: 0, durationMs: 0 };
+  return { title: '', status: 'empty', positionMs: 0, durationMs: 0, speedPercent: 100, loopRange: null };
 }
 
 export function normalizePlayback(value) {
@@ -24,6 +24,8 @@ export function normalizePlayback(value) {
     status: value.status,
     positionMs: Math.max(0, value.positionMs),
     durationMs: Math.max(0, value.durationMs),
+    speedPercent: value.speedPercent || 100,
+    loopRange: value.loopRange ?? null,
   };
 }
 

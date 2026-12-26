@@ -1,4 +1,4 @@
-const COLORS = { web: '#df4b54', physical: '#4382db' };
+const HUES = { web: 356.35, physical: 215.13 };
 const PIXELS_PER_MS = 0.064;
 
 export function createNoteTrack(canvas, keyboard, initialSources) {
@@ -12,14 +12,14 @@ export function createNoteTrack(canvas, keyboard, initialSources) {
   let frame = 0;
   let destroyed = false;
 
-  function drawBar(note, source, top, bottom, alpha) {
+  function drawBar(note, color, top, bottom, alpha) {
     const position = keyPositions.get(note);
     if (!position || position.width <= 0) return;
 
     const barHeight = Math.max(2, bottom - top);
     const radius = Math.min(3, position.width / 2, barHeight / 2);
     context.globalAlpha = alpha;
-    context.fillStyle = COLORS[source];
+    context.fillStyle = color;
     context.beginPath();
     context.roundRect(position.x, bottom - barHeight, position.width, barHeight, radius);
     context.fill();
@@ -37,7 +37,7 @@ export function createNoteTrack(canvas, keyboard, initialSources) {
 
     for (const [note, active] of held) {
       const duration = Math.max(0, now - active.startedAt);
-      drawBar(note, active.source, height - duration * PIXELS_PER_MS, height, 1);
+      drawBar(note, active.color, height - duration * PIXELS_PER_MS, height, 1);
     }
 
     released = released.filter((block) => {
@@ -45,7 +45,7 @@ export function createNoteTrack(canvas, keyboard, initialSources) {
       const blockHeight = Math.max(2, block.durationMs * PIXELS_PER_MS);
       const bottom = height - distance;
       if (bottom <= 0) return false;
-      drawBar(block.note, block.source, bottom - blockHeight, bottom, 0.82);
+      drawBar(block.note, block.color, bottom - blockHeight, bottom, 0.82);
       return true;
     });
     context.globalAlpha = 1;
@@ -87,25 +87,23 @@ export function createNoteTrack(canvas, keyboard, initialSources) {
     let changed = false;
 
     for (const [note, active] of held) {
-      const source = sources.get(note);
-      if (!source) {
+      if (!sources.has(note)) {
         released.push({
           note,
-          source: active.source,
+          color: active.color,
           durationMs: now - active.startedAt,
           releasedAt: now,
         });
         held.delete(note);
         changed = true;
-      } else if (active.source !== source) {
-        active.source = source;
-        changed = true;
       }
     }
 
-    for (const [note, source] of sources) {
-      if (held.has(note)) continue;
-      held.set(note, { startedAt: now, source });
+    for (const [note, { source, velocity }] of sources) {
+      const active = held.get(note);
+      if (active?.source === source && active.velocity === velocity) continue;
+      const color = `hsl(${HUES[source]} 70% ${30 + (velocity - 1) * 46 / 126}%)`;
+      held.set(note, { startedAt: active?.startedAt ?? now, source, velocity, color });
       changed = true;
     }
 

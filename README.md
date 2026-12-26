@@ -71,9 +71,9 @@ PIANO_PORT="The ONE" cargo run --release
 {"type":"playback","action":"play"}
 ```
 
-`action` 可为 `play`, `pause`, `resume` 或 `stop`. 完整状态中的 `playback` 包含 `title`, `status`, `positionMs` 和 `durationMs`; `status` 为 `empty`, `ready`, `playing`, `paused` 或 `finished`. 回放格式及调度规则见 [docs/playback.md](docs/playback.md).
+`action` 可为 `play`, `pause`, `resume`, `stop`, `seek`, `speed` 或 `loop`. `status` 为 `empty`, `ready`, `playing`, `paused` 或 `finished`. 回放格式及调度规则见 [docs/playback.md](docs/playback.md).
 
-回放按键保留文件中的力度, 手动网页按下力度为 `80`, 松开为 `0`. 同键多来源按严格并集持有, 实时首次按下使用该来源力度, 最后释放才发送 NoteOff. 重连时回放与手动同时按住同一键, 优先使用回放力度. 每个回放变化依次同步到 MIDI, 无其他持有者的相邻音符会先释放再按下.
+回放按键保留文件中的力度, 网页按下力度为 `1..127`, 省略时为 `80`, 松开为 `0`. 同键多来源按严格并集持有, 实时首次按下使用该来源力度, 最后释放才发送 NoteOff. 重连时回放与手动同时按住同一键, 优先使用回放力度. 每个回放变化依次同步到 MIDI, 无其他持有者的相邻音符会先释放再按下.
 
 ## HTTP 和 WebSocket
 
@@ -84,7 +84,7 @@ PIANO_PORT="The ONE" cargo run --release
 网页按下或松开琴键:
 
 ```json
-{"type":"key","note":60,"down":true}
+{"type":"key","note":60,"down":true,"velocity":80}
 {"type":"key","note":60,"down":false}
 ```
 
@@ -103,8 +103,8 @@ PIANO_PORT="The ONE" cargo run --release
   "connected": true,
   "lights": true,
   "keys": [
-    {"note": 60, "source": "physical"},
-    {"note": 64, "source": "web"}
+    {"note": 60, "source": "physical", "velocity": 110},
+    {"note": 64, "source": "web", "velocity": 80}
   ],
   "pedals": [
     {"pedal": "sustain", "source": "web"}
@@ -113,7 +113,9 @@ PIANO_PORT="The ONE" cargo run --release
     "title": "示例",
     "status": "playing",
     "positionMs": 250,
-    "durationMs": 2000
+    "durationMs": 2000,
+    "speedPercent": 100,
+    "loopRange": null
   }
 }
 ```

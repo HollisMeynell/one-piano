@@ -16,6 +16,9 @@
   let actionError = '';
   let importController;
   let destroyed = false;
+  let preview = null;
+  let start = null;
+  let track;
 
   $: canControl = connection === 'connected' && received && !importing;
   $: canPlay = canControl && ['ready', 'finished'].includes(playback.status);
@@ -23,7 +26,24 @@
   $: canResume = canControl && playback.status === 'paused';
   $: canStop = canControl && ['playing', 'paused'].includes(playback.status);
   $: progressMax = Math.max(1, playback.durationMs);
-  $: progressValue = Math.min(playback.positionMs, progressMax);
+  $: progressValue = preview ?? Math.min(playback.positionMs, progressMax);
+  $: canSeek = canControl && playback.durationMs > 0;
+  $: loop = playback.loopRange;
+  $: if (track !== playback.title || !canSeek) {
+    track = playback.title;
+    preview = null;
+    start = null;
+  }
+  $: if (loop) start = null;
+
+  function seek(event) {
+    sendAction('seek', { positionMs: event.currentTarget.valueAsNumber });
+    preview = null;
+  }
+
+  function loopTime(ms) {
+    return `${formatTime(ms)}.${Math.floor(ms % 1000 / 100)}`;
+  }
 
   async function toggleRecording() {
     const action = recording ? 'stop' : 'start';
@@ -97,8 +117,8 @@
     }
   }
 
-  function sendAction(action) {
-    actionError = onAction(action) ? '' : '同步未连接, 请稍后重试.';
+  function sendAction(action, params) {
+    actionError = onAction(action, params) ? '' : '同步未连接, 请稍后重试.';
   }
 
   onMount(() => () => {
@@ -154,14 +174,41 @@
   </div>
 
   <div class="playback-timeline">
-    <span class="playback-time">{formatTime(playback.positionMs)}</span>
-    <progress
+    <span class="playback-time">{formatTime(progressValue)}</span>
+    <input
+      type="range"
+      min="0"
       max={progressMax}
       value={progressValue}
+      disabled={!canSeek}
+      on:input={(event) => preview = event.currentTarget.valueAsNumber}
+      on:change={seek}
+      on:pointercancel={() => preview = null}
       aria-label="播放进度"
-      aria-valuetext={`${formatTime(playback.positionMs)} / ${formatTime(playback.durationMs)}`}
-    ></progress>
+      aria-valuetext={`${formatTime(progressValue)} / ${formatTime(playback.durationMs)}`}
+    />
     <span class="playback-time">{formatTime(playback.durationMs)}</span>
+  </div>
+
+  <div class="playback-controls practice" role="group" aria-label="区间循环与调速">
+    {#if loop}
+      <button disabled={!canSeek} on:click={() => sendAction('loop', { range: null })}>
+        取消循环 {loopTime(loop.startMs)} - {loopTime(loop.endMs)}
+      </button>
+    {:else if start !== null}
+      <button disabled={!canSeek} on:click={() => start = null}>取消 A {loopTime(start)}</button>
+      <button disabled={!canSeek || progressValue < start + 100}
+        on:click={() => sendAction('loop', { range: { startMs: start, endMs: progressValue } })}>设 B 循环</button>
+    {:else}
+      <button disabled={!canSeek || progressValue + 100 > playback.durationMs}
+        on:click={() => start = progressValue}>循环起点 A</button>
+    {/if}
+    <select aria-label="播放速度" disabled={!canSeek} value={playback.speedPercent}
+      on:change={(event) => sendAction('speed', { speedPercent: Number(event.currentTarget.value) })}>
+      {#each [25, 50, 75, 90, 100, 110, 125, 150, 175, 200] as speed}
+        <option value={speed}>{speed / 100}x</option>
+      {/each}
+    </select>
   </div>
 
   {#if actionError || importError}

@@ -80,10 +80,10 @@ WebSocket 播放指令为:
 {"type":"playback","action":"play"}
 ```
 
-`action` 只能是 `play`, `pause`, `resume` 或 `stop`, 使用小写. 播放状态位于 `type: state` 消息的 `playback` 对象中, 不是独立的 `type: playback` 消息. 状态消息示例为:
+`action` 使用小写. 播放状态位于 `type: state` 消息的 `playback` 对象中, 不是独立的 `type: playback` 消息. 状态消息示例为:
 
 ```json
-{"type":"state","connected":false,"lights":false,"keys":[],"pedals":[],"playback":{"title":"孤立音符与三种踏板练习","status":"ready","positionMs":0,"durationMs":5000}}
+{"type":"state","connected":false,"lights":false,"keys":[],"pedals":[],"playback":{"title":"孤立音符与三种踏板练习","status":"ready","positionMs":0,"durationMs":5000,"speedPercent":100,"loopRange":null}}
 ```
 
 其中 `type`, `connected`, `lights`, `keys` 和 `pedals` 是完整状态消息的字段. 以下字段均位于 `playback` 对象中:
@@ -94,6 +94,8 @@ WebSocket 播放指令为:
 | `status` | `empty`, `ready`, `playing`, `paused` 或 `finished` |
 | `positionMs` | 当前位置, 非负整数, 不超过 `durationMs`, 单位为毫秒 |
 | `durationMs` | 当前乐谱长度, 没有乐谱时为 0 |
+| `speedPercent` | 速度百分比, 导入后为 100 |
+| `loopRange` | 循环区间 `{startMs, endMs}`, 未启用时为 `null` |
 
 ## 播放与暂停语义
 
@@ -101,7 +103,10 @@ WebSocket 播放指令为:
 | --- | --- |
 | 初始状态 | `empty`, 标题为空, 位置和长度为 0 |
 | 有效导入 | 替换全局一首乐谱, 释放旧回放持有项, 状态为 `ready`, 位置为 0 |
-| `play` | 从 0 开始播放当前乐谱, 包括播放中再次按下, 暂停后按下和结束后按下, 先释放原持有项 |
+| `play` | 就绪时从当前位置开始, 其他状态从循环起点或曲首重播 |
+| `seek` | 传 `positionMs` 跳转, 播放时恢复目标位置的按键和踏板, 暂停时保持静音. 跳出循环区间会取消循环 |
+| `speed` | 传整数 `speedPercent` (25 至 200), 不改变当前乐谱位置 |
+| `loop` | 传 `range` 对象设置起止毫秒 `startMs` 和 `endMs`, 至少间隔 100ms, 立即定位到起点并在半开区间内循环. 传 `null` 或停止播放可取消 |
 | `pause` | 播放中先处理到当前时间已经到期的事件, 保存仍持有项, 释放回放持有项, 保留当前位置, 状态为 `paused` |
 | `resume` | 在暂停位置恢复当时仍持有项, 按键使用原力度, 踏板使用原状态, 继续剩余时长, 不延长原 `endMs` |
 | `stop` | 释放回放持有项, 位置归 0, 有乐谱时状态为 `ready`, 无乐谱时仍为 `empty` |
@@ -117,7 +122,7 @@ WebSocket 播放指令为:
 
 `deadline` 在播放中返回最早的事件边界, 自然结束时间或下一次进度时点, 进度间隔为 250 毫秒. 其他状态返回 `None`. 服务以该绝对截止时间等待, 收到其他消息时重新计算, 不轮询空转. 事件时点由播放锚点和位置偏移计算, 不对每次等待或回调累计加时.
 
-`Change::Key` 按下与暂停恢复携带文件原始 `velocity`, 松开时 `down` 为 `false`, `velocity` 为 0. 回放实际按下及 MIDI 设备重连恢复使用文件力度, 不统一改为手动输入力度. 手动网页输入按下固定力度为 80, 松开为 0. `Change::Pedal` 只表示踏板按下或释放, 具体 MIDI 控制值由设备层处理.
+`Change::Key` 按下与暂停恢复携带文件原始 `velocity`, 松开时 `down` 为 `false`, `velocity` 为 0. 回放实际按下及 MIDI 设备重连恢复使用文件力度, 不统一改为手动输入力度. 手动网页输入按下力度为 1 至 127, 默认 80, 松开为 0. `Change::Pedal` 只表示踏板按下或释放, 具体 MIDI 控制值由设备层处理.
 
 `take_changes` 按发生顺序取出并清空待发送变化. 服务以虚拟客户端 0 保存回放持有状态, 与手动网页输入合并为网页来源并合并 MIDI 输出持有. 物理输入只参与界面和灯光状态合并, 不回送演奏. 回放释放只移除虚拟客户端 0 的持有项, 不清除实体或手动网页持有状态.
 

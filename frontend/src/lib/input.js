@@ -57,7 +57,6 @@ export function createControls({ onPress, onRelease, onReset }) {
   }
 
   function pointerMove(event) {
-    if (event.pointerType === 'touch') return;
     const holder = holders.get(`pointer:${event.pointerId}`);
     if (!holder) return;
 
@@ -117,6 +116,7 @@ export function createControls({ onPress, onRelease, onReset }) {
     window.addEventListener('pointercancel', pointerEnd);
     window.addEventListener('blur', handleBlur);
     window.addEventListener('pagehide', handleBlur);
+    window.addEventListener('orientationchange', handleBlur);
     document.addEventListener('visibilitychange', handleVisibility);
   }
 
@@ -128,6 +128,7 @@ export function createControls({ onPress, onRelease, onReset }) {
     window.removeEventListener('pointercancel', pointerEnd);
     window.removeEventListener('blur', handleBlur);
     window.removeEventListener('pagehide', handleBlur);
+    window.removeEventListener('orientationchange', handleBlur);
     document.removeEventListener('visibilitychange', handleVisibility);
   }
 

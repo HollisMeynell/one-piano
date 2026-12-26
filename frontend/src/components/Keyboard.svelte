@@ -8,21 +8,30 @@
   export let lights;
 
   let canvas;
+  let scroller;
   let keyboard;
   let noteTrack;
 
   $: noteTrack?.setSources(sources);
 
   onMount(() => {
+    function centerKeyboard() {
+      if (!scroller.clientWidth) return;
+      scroller.scrollLeft = (scroller.scrollWidth - scroller.clientWidth) / 2;
+      observer.disconnect();
+    }
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(centerKeyboard) : null;
+    observer?.observe(scroller);
     noteTrack = createNoteTrack(canvas, keyboard, sources);
     return () => {
+      observer?.disconnect();
       noteTrack?.destroy();
       noteTrack = undefined;
     };
   });
 </script>
 
-<div class="keyboard-scroll" role="region" aria-label="88 键键盘, 窄屏可横向滑动" tabindex="0">
+<div class="keyboard-scroll" bind:this={scroller} role="region" aria-label="88 键键盘, 在色条区横滑移动键盘" tabindex="0">
   <div class="keyboard-stage">
     <canvas class="note-canvas" bind:this={canvas} aria-hidden="true"></canvas>
     <div class="keyboard" bind:this={keyboard}>
@@ -33,8 +42,8 @@
           class:white={!key.isBlack}
           class:black={key.isBlack}
           class:pressed={sources.has(key.note)}
-          class:web={sources.get(key.note) === 'web'}
-          class:physical={sources.get(key.note) === 'physical'}
+          class:web={sources.get(key.note)?.source === 'web'}
+          class:physical={sources.get(key.note)?.source === 'physical'}
           class:lights-unavailable={!lights}
           style={`--key-left: ${key.left}%; --key-width: ${key.width}%`}
           data-control-kind="key"

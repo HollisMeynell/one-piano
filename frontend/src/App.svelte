@@ -4,19 +4,20 @@
   import Pedals from './components/Pedals.svelte';
   import PlaybackPanel from './components/PlaybackPanel.svelte';
   import Status from './components/Status.svelte';
+  import Velocity from './components/Velocity.svelte';
   import { createControls } from './lib/input.js';
   import { displaySources } from './lib/music.js';
   import { createSession } from './lib/session.js';
 
   const session = createSession();
-  const { connection, pianoState, receivedState, webKeys, webPedals, playback } = session;
+  const { connection, pianoState, receivedState, webKeys, webPedals, playback, velocity } = session;
   const controls = createControls({
     onPress: session.press,
     onRelease: session.release,
     onReset: session.releaseLocal,
   });
 
-  $: keySources = displaySources($pianoState.keys, $webKeys);
+  $: keySources = new Map([...$webKeys, ...$pianoState.keys]);
   $: pedalSources = displaySources($pianoState.pedals, $webPedals);
   $: syncNote = $connection !== 'connected'
     ? '正在连接后端, 网页按键已释放.'
@@ -42,6 +43,7 @@
   <title>钢琴同步</title>
 </svelte:head>
 
+<div class="rotate-prompt">请将手机横屏使用</div>
 <main class="app-shell">
   <header class="page-header">
     <div class="page-title">
@@ -76,6 +78,7 @@
 
     <div class="instrument-bottom">
       <Pedals sources={pedalSources} {controls} />
+      <Velocity bind:value={$velocity} />
       <div class="activity">
         <span class="activity-label">当前按下</span>
         <div class="activity-values">

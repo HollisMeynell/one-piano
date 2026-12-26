@@ -1,4 +1,4 @@
-use super::{Action, Change, Event, Score, Snapshot, Status, Target};
+use super::{Action, Change, Event, LoopRange, Score, Snapshot, Status, Target};
 use crate::state::{key_index, Pedal, FIRST_NOTE, KEY_COUNT};
 use std::time::{Duration, Instant};
 
@@ -8,6 +8,8 @@ pub struct Player {
     score: Option<Score>,
     status: Status,
     offset_ms: u64,
+    speed_percent: u16,
+    loop_range: Option<LoopRange>,
     started_at: Option<Instant>,
     next_event: usize,
     next_progress: Option<Instant>,
@@ -24,6 +26,8 @@ impl Default for Player {
             score: None,
             status: Status::Empty,
             offset_ms: 0,
+            speed_percent: 100,
+            loop_range: None,
             started_at: None,
             next_event: 0,
             next_progress: None,
@@ -40,6 +44,8 @@ impl Player {
     pub fn load(&mut self, score: Score) {
         self.release_held();
         self.score = Some(score);
+        self.speed_percent = 100;
+        self.loop_range = None;
         self.status = Status::Ready;
         self.offset_ms = 0;
         self.started_at = None;
@@ -52,14 +58,40 @@ impl Player {
         self.advance(now);
         match action {
             Action::Play if self.score.is_some() => {
-                self.release_held();
-                self.clear_suspended();
+                let start = if self.status == Status::Ready {
+                    self.offset_ms
+                } else {
+                    self.loop_range.map_or(0, |range| range.start_ms)
+                };
                 self.status = Status::Playing;
-                self.offset_ms = 0;
-                self.started_at = Some(now);
-                self.next_event = 0;
-                self.update_progress(now);
-                self.advance(now);
+                self.seek(start, now);
+            }
+            Action::Seek { position_ms } if self.score.is_some() => {
+                if self
+                    .loop_range
+                    .is_some_and(|r| !(r.start_ms..r.end_ms).contains(&position_ms))
+                {
+                    self.loop_range = None;
+                }
+                self.seek(position_ms, now);
+            }
+            Action::Speed { speed_percent } if (25..=200).contains(&speed_percent) => {
+                if self.status == Status::Playing {
+                    self.offset_ms = self.position_at(now);
+                    self.started_at = Some(now);
+                    self.update_progress(now);
+                }
+                self.speed_percent = speed_percent;
+            }
+            Action::Loop { range } => {
+                if let Some(r) = range {
+                    let duration = self.score.as_ref().map_or(0, |s| s.duration_ms);
+                    if r.end_ms > duration || r.end_ms.saturating_sub(r.start_ms) < 100 {
+                        return;
+                    }
+                    self.seek(r.start_ms, now);
+                }
+                self.loop_range = range;
             }
             Action::Pause if self.status == Status::Playing => {
                 self.offset_ms = self.position_at(now);
@@ -81,11 +113,46 @@ impl Player {
                 self.clear_suspended();
                 self.status = Status::Ready;
                 self.offset_ms = 0;
+                self.loop_range = None;
                 self.started_at = None;
                 self.next_event = 0;
                 self.next_progress = None;
             }
             _ => {}
+        }
+    }
+
+    fn seek(&mut self, position_ms: u64, now: Instant) {
+        self.release_held();
+        self.clear_suspended();
+        let Some(score) = &self.score else { return };
+        self.offset_ms = position_ms.min(score.duration_ms);
+        self.next_event = score
+            .events
+            .partition_point(|event| event.at_ms <= self.offset_ms);
+        if self.offset_ms == score.duration_ms {
+            self.status = Status::Finished;
+            self.started_at = None;
+            self.next_progress = None;
+            return;
+        }
+        if matches!(self.status, Status::Finished | Status::Ready) {
+            self.status = Status::Ready;
+            return;
+        }
+        for event in &score.events[..self.next_event] {
+            match event.target {
+                Target::Key(note) => {
+                    self.paused_keys[(note - FIRST_NOTE) as usize] =
+                        event.down.then_some(event.velocity);
+                }
+                Target::Pedal(pedal) => self.paused_pedals[pedal.index()] = event.down,
+            }
+        }
+        if self.status == Status::Playing {
+            self.started_at = Some(now);
+            self.restore_held();
+            self.update_progress(now);
         }
     }
 
@@ -95,6 +162,13 @@ impl Player {
         }
 
         let position_ms = self.position_at(now);
+        if let Some(range) = self.loop_range {
+            if position_ms >= range.end_ms {
+                let overshoot = (position_ms - range.end_ms) % (range.end_ms - range.start_ms);
+                self.seek(range.start_ms + overshoot, now);
+                return;
+            }
+        }
         while let Some(event) = self
             .score
             .as_ref()
@@ -108,15 +182,12 @@ impl Player {
             self.next_event += 1;
         }
 
-        let finished = self
-            .score
-            .as_ref()
-            .map_or(false, |score| position_ms >= score.duration_ms);
-        if finished {
+        let duration_ms = self.score.as_ref().map_or(0, |score| score.duration_ms);
+        if position_ms >= duration_ms {
             self.release_held();
             self.clear_suspended();
             self.status = Status::Finished;
-            self.offset_ms = position_ms;
+            self.offset_ms = duration_ms;
             self.started_at = None;
             self.next_event = self.score.as_ref().map_or(0, |score| score.events.len());
             self.next_progress = None;
@@ -134,7 +205,8 @@ impl Player {
             .events
             .get(self.next_event)
             .and_then(|event| self.deadline_for(event.at_ms));
-        let end_deadline = self.deadline_for(score.duration_ms);
+        let end_deadline =
+            self.deadline_for(self.loop_range.map_or(score.duration_ms, |r| r.end_ms));
         [event_deadline, end_deadline, self.next_progress]
             .into_iter()
             .flatten()
@@ -147,8 +219,11 @@ impl Player {
             .as_ref()
             .map(|score| (score.title.clone(), score.duration_ms))
             .unwrap_or_default();
-        let position_ms = self.position_at(now);
-        let status = if self.status == Status::Playing && position_ms >= duration_ms {
+        let position_ms = self.position_at(now).min(duration_ms);
+        let status = if self.status == Status::Playing
+            && self.loop_range.is_none()
+            && position_ms >= duration_ms
+        {
             Status::Finished
         } else {
             self.status
@@ -158,6 +233,8 @@ impl Player {
             status,
             position_ms,
             duration_ms,
+            speed_percent: self.speed_percent,
+            loop_range: self.loop_range,
         }
     }
 
@@ -171,17 +248,18 @@ impl Player {
         }
         let elapsed = self
             .started_at
-            .map(|started| now.saturating_duration_since(started).as_millis())
+            .map(|started| now.saturating_duration_since(started).as_nanos())
             .unwrap_or(0);
-        let elapsed = u64::try_from(elapsed).unwrap_or(u64::MAX);
-        let duration_ms = self.score.as_ref().map_or(0, |score| score.duration_ms);
-        self.offset_ms.saturating_add(elapsed).min(duration_ms)
+        let scaled_ms = elapsed * u128::from(self.speed_percent) / 100_000_000;
+        self.offset_ms
+            .saturating_add(u64::try_from(scaled_ms).unwrap_or(u64::MAX))
     }
 
     fn deadline_for(&self, position_ms: u64) -> Option<Instant> {
-        self.started_at?.checked_add(Duration::from_millis(
-            position_ms.saturating_sub(self.offset_ms),
-        ))
+        let delta = u128::from(position_ms.saturating_sub(self.offset_ms));
+        let nanos = (delta * 100_000_000).div_ceil(u128::from(self.speed_percent));
+        self.started_at?
+            .checked_add(Duration::from_nanos(nanos.try_into().ok()?))
     }
 
     fn update_progress(&mut self, now: Instant) {

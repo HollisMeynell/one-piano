@@ -7,23 +7,25 @@ export function createSession() {
   const connection = writable('connecting');
   const pianoState = writable(emptyPianoState());
   const receivedState = writable(false);
-  const webKeys = writable(new Set());
+  const velocity = writable(80);
+  const webKeys = writable(new Map());
   const webPedals = writable(new Set());
   const playback = writable(emptyPlaybackState());
   let socket;
 
   function setKey(note, down) {
     if (!isPlayableNote(note)) return;
+    const strength = down ? get(velocity) : 0;
     let changed = false;
     webKeys.update((held) => {
       if (held.has(note) === down) return held;
       changed = true;
-      const next = new Set(held);
-      if (down) next.add(note);
+      const next = new Map(held);
+      if (down) next.set(note, { source: 'web', velocity: strength });
       else next.delete(note);
       return next;
     });
-    if (changed) socket?.send({ type: 'key', note, down });
+    if (changed) socket?.send({ type: 'key', note, down, velocity: strength });
   }
 
   function setPedal(pedal, down) {
@@ -42,10 +44,10 @@ export function createSession() {
 
   function releaseLocal(notify = true) {
     if (notify) {
-      for (const note of get(webKeys)) socket?.send({ type: 'key', note, down: false });
+      for (const note of get(webKeys).keys()) socket?.send({ type: 'key', note, down: false });
       for (const pedal of get(webPedals)) socket?.send({ type: 'pedal', pedal, down: false });
     }
-    webKeys.set(new Set());
+    webKeys.set(new Map());
     webPedals.set(new Set());
   }
 
@@ -69,7 +71,7 @@ export function createSession() {
     for (const key of message.keys) {
       if (!key || !isPlayableNote(key.note) || !['web', 'physical'].includes(key.source)) continue;
       if (key.source === 'physical' || !keys.has(key.note)) {
-        keys.set(key.note, key.source);
+        keys.set(key.note, { source: key.source, velocity: key.velocity ?? 80 });
       }
     }
 
@@ -85,7 +87,7 @@ export function createSession() {
       connected: message.connected,
       lights: message.lights,
       recording: message.recording === true,
-      keys: [...keys].map(([note, source]) => ({ id: note, source })),
+      keys,
       pedals: [...pedals].map(([pedal, source]) => ({ id: pedal, source })),
     });
     playback.set(normalizePlayback(message.playback));
@@ -97,6 +99,7 @@ export function createSession() {
     pianoState,
     receivedState,
     webKeys,
+    velocity,
     webPedals,
     playback,
     press(kind, id) {
@@ -109,11 +112,10 @@ export function createSession() {
     },
     releaseLocal: () => releaseLocal(),
     applyImport(result) {
-      playback.set({ title: result.title, status: 'ready', positionMs: 0, durationMs: result.durationMs });
+      playback.set({ ...emptyPlaybackState(), ...result, status: 'ready' });
     },
-    playbackAction(action) {
-      if (!['play', 'pause', 'resume', 'stop'].includes(action)) return false;
-      return socket?.send({ type: 'playback', action }) || false;
+    playbackAction(action, params) {
+      return socket?.send({ type: 'playback', action, ...params }) || false;
     },
     start() {
       if (socket) return;

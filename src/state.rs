@@ -11,9 +11,19 @@ const MANUAL_VELOCITY: u8 = 80;
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum ClientMessage {
-    Key { note: u8, down: bool },
-    Pedal { pedal: Pedal, down: bool },
-    Playback { action: Action },
+    Key {
+        note: u8,
+        down: bool,
+        velocity: Option<u8>,
+    },
+    Pedal {
+        pedal: Pedal,
+        down: bool,
+    },
+    Playback {
+        #[serde(flatten)]
+        action: Action,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -64,6 +74,7 @@ pub enum Source {
 pub struct KeyState {
     pub note: u8,
     pub source: Source,
+    pub velocity: u8,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -104,7 +115,11 @@ impl State {
     }
 
     pub fn empty() -> Self {
-        Self::new(false, false, Vec::new(), Vec::new(), Snapshot::default())
+        let playback = Snapshot {
+            speed_percent: 100,
+            ..Snapshot::default()
+        };
+        Self::new(false, false, Vec::new(), Vec::new(), playback)
     }
 }
 
@@ -169,8 +184,12 @@ impl Model {
 
     pub fn web_input(&mut self, client_id: u64, input: ClientMessage) {
         match input {
-            ClientMessage::Key { note, down } => {
-                self.key_input(client_id, note, down, MANUAL_VELOCITY);
+            ClientMessage::Key {
+                note,
+                down,
+                velocity,
+            } => {
+                self.key_input(client_id, note, down, velocity.unwrap_or(MANUAL_VELOCITY));
             }
             ClientMessage::Pedal { pedal, down } => {
                 let index = pedal.index();
@@ -290,6 +309,7 @@ impl Model {
                 self.key_source(index).map(|source| KeyState {
                     note: FIRST_NOTE + index as u8,
                     source,
+                    velocity: self.key_velocity(index),
                 })
             })
             .collect();
