@@ -1,15 +1,16 @@
 const HUES = { web: [412, 337, 283], physical: [143, 195, 256] };
 const PIXELS_PER_MS = 0.064;
 
-function barColor(source, velocity) {
+function barColor(source, ratio) {
   const [soft, middle, strong] = HUES[source];
-  const strength = (velocity - 64) / 63;
+  const progress = ratio <= 0.4 ? ratio * 2 : 0.8 + (ratio - 0.4) / 3;
+  const strength = progress * 2 - 1;
   const hue = middle + Math.abs(strength) * ((strength < 0 ? soft : strong) - middle);
   return `hsl(${hue} 93% ${60 + strength * 6}%)`;
 }
 
 export function velocityGradient(source) {
-  const colors = [1, 32, 64, 96, 127].map((velocity) => barColor(source, velocity));
+  const colors = [0, 25, 40, 100].map((percent) => `${barColor(source, percent / 100)} ${percent}%`);
   return `linear-gradient(to right in hsl, ${colors.join(', ')})`;
 }
 
@@ -114,7 +115,7 @@ export function createNoteTrack(canvas, keyboard, initialSources) {
     for (const [note, { source, velocity }] of sources) {
       const active = held.get(note);
       if (active?.source === source && active.velocity === velocity) continue;
-      const color = barColor(source, velocity);
+      const color = barColor(source, (velocity - 1) / 126);
       held.set(note, { startedAt: active?.startedAt ?? now, source, velocity, color });
       changed = true;
     }
