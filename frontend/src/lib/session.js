@@ -13,9 +13,9 @@ export function createSession() {
   const playback = writable(emptyPlaybackState());
   let socket;
 
-  function setKey(note, down) {
+  function setKey(note, down, hitVelocity) {
     if (!isPlayableNote(note)) return;
-    const strength = down ? get(velocity) : 0;
+    const strength = down ? (hitVelocity ?? get(velocity)) : 0;
     let changed = false;
     webKeys.update((held) => {
       if (held.has(note) === down) return held;
@@ -102,8 +102,8 @@ export function createSession() {
     velocity,
     webPedals,
     playback,
-    press(kind, id) {
-      if (kind === 'key') setKey(id, true);
+    press(kind, id, hitVelocity) {
+      if (kind === 'key') setKey(id, true, hitVelocity);
       else if (kind === 'pedal') setPedal(id, true);
     },
     release(kind, id) {

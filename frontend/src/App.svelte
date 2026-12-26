@@ -7,6 +7,7 @@
   import Velocity from './components/Velocity.svelte';
   import { createControls } from './lib/input.js';
   import { displaySources } from './lib/music.js';
+  import { velocityGradient } from './lib/note-track.js';
   import { createSession } from './lib/session.js';
 
   const session = createSession();
@@ -16,6 +17,7 @@
     onRelease: session.release,
     onReset: session.releaseLocal,
   });
+  const { binding } = controls;
 
   $: keySources = new Map([...$webKeys, ...$pianoState.keys]);
   $: pedalSources = displaySources($pianoState.pedals, $webPedals);
@@ -48,7 +50,7 @@
   <header class="page-header">
     <div class="page-title">
       <h1>钢琴同步</h1>
-      <p>按住琴键或踏板, 松开停止.</p>
+      <p>点击琴键越靠下力度越大, 电脑键盘力度由旋钮控制.</p>
     </div>
     <Status connection={$connection} state={$pianoState} received={$receivedState} />
   </header>
@@ -64,15 +66,25 @@
 
   <section class="instrument" aria-label="钢琴键盘与踏板">
     <div class="instrument-heading">
-      <h2>键盘</h2>
+      <div class="shortcut-tools">
+        <h2>键盘</h2>
+        <span>右键琴键或踏板改绑</span>
+        <button type="button" on:click={controls.resetKeys}>恢复默认键位</button>
+      </div>
       <div class="keyboard-meta">
         <span class="note-range">A0 - C8</span>
-        <div class="color-legend" aria-label="网页红色, 实体蓝色">
-          <span><i class="legend-dot web-dot" aria-hidden="true"></i>网页</span>
-          <span><i class="legend-dot physical-dot" aria-hidden="true"></i>实体</span>
+        <div class="color-legend" aria-label="色条力度从左到右由轻到重">
+          <span>网页<i style:background={velocityGradient('web')} aria-hidden="true"></i></span>
+          <span>实体<i style:background={velocityGradient('physical')} aria-hidden="true"></i></span>
         </div>
       </div>
     </div>
+
+    {#if $binding}
+      <div class="shortcut-prompt" role="status">
+        {$binding.name}: 请按快捷键, Esc 取消, Delete 清除
+      </div>
+    {/if}
 
     <Keyboard sources={keySources} {controls} lights={$receivedState && $pianoState.lights} />
 

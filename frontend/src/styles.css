@@ -259,6 +259,45 @@ button:focus-visible,
   text-align: right;
 }
 
+.seek-track {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+.loop-guide {
+  position: absolute;
+  inset: 0 8px;
+  pointer-events: none;
+  user-select: none;
+}
+
+.loop-span {
+  position: absolute;
+  top: 5px;
+  height: 4px;
+  background: #dfa244;
+}
+
+.loop-span span {
+  position: absolute;
+  top: -5px;
+  padding: 0 2px;
+  color: #90550d;
+  font: bold 11px/12px system-ui, sans-serif;
+}
+
+.mark-a {
+  right: 100%;
+  border-right: 2px solid;
+}
+
+.mark-b {
+  left: 100%;
+  border-left: 2px solid;
+}
+
 .playback-timeline input {
   flex: 1;
   min-width: 0;
@@ -334,18 +373,83 @@ button:focus-visible,
   gap: 6px;
 }
 
-.legend-dot {
-  width: 6px;
+.color-legend i {
+  width: 60px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: 3px;
 }
 
-.web-dot {
-  background: var(--web-color);
+.shortcut-tools {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: #a7acaf;
+  font-size: 12px;
 }
 
-.physical-dot {
-  background: var(--physical-color);
+.shortcut-tools h2 {
+  color: #eeeee9;
+}
+
+.shortcut-tools button {
+  color: #d6d9d8;
+  background: transparent;
+  border: 1px solid #555d66;
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.shortcut-prompt {
+  position: fixed;
+  z-index: 5;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 95vw;
+  padding: 10px 16px;
+  background: #343b44;
+  color: #fff;
+  font-size: 14px;
+  border-radius: 8px;
+  pointer-events: none;
+}
+
+.instrument .binding {
+  outline: 2px solid #edaa47;
+  outline-offset: -2px;
+}
+
+.key-shortcut {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  bottom: 22%;
+  overflow: hidden;
+  font: 600 11px/1 system-ui, sans-serif;
+  color: #424b52;
+  pointer-events: none;
+}
+
+.black .key-shortcut {
+  bottom: 45%;
+  color: #fbfaf7;
+  font-size: 10px;
+}
+
+.white:has(.key-shortcut) .key-light {
+  top: 12%;
+  bottom: auto;
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .shortcut-tools span, .shortcut-tools button { display: none; }
+}
+
+@media (pointer: coarse) {
+  .key-shortcut { display: none; }
+  .white:has(.key-shortcut) .key-light { top: auto; bottom: 27px; }
 }
 
 .keyboard-scroll {

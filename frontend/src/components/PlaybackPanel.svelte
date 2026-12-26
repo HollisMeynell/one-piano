@@ -29,6 +29,7 @@
   $: progressValue = preview ?? Math.min(playback.positionMs, progressMax);
   $: canSeek = canControl && playback.durationMs > 0;
   $: loop = playback.loopRange;
+  $: markerA = loop?.startMs ?? start;
   $: if (track !== playback.title || !canSeek) {
     track = playback.title;
     preview = null;
@@ -175,18 +176,29 @@
 
   <div class="playback-timeline">
     <span class="playback-time">{formatTime(progressValue)}</span>
-    <input
-      type="range"
-      min="0"
-      max={progressMax}
-      value={progressValue}
-      disabled={!canSeek}
-      on:input={(event) => preview = event.currentTarget.valueAsNumber}
-      on:change={seek}
-      on:pointercancel={() => preview = null}
-      aria-label="播放进度"
-      aria-valuetext={`${formatTime(progressValue)} / ${formatTime(playback.durationMs)}`}
-    />
+    <div class="seek-track">
+      <input
+        type="range"
+        min="0"
+        max={progressMax}
+        value={progressValue}
+        disabled={!canSeek}
+        on:input={(event) => preview = event.currentTarget.valueAsNumber}
+        on:change={seek}
+        on:pointercancel={() => preview = null}
+        aria-label="播放进度"
+        aria-valuetext={`${formatTime(progressValue)} / ${formatTime(playback.durationMs)}`}
+      />
+      {#if markerA !== null}
+        <div class="loop-guide" aria-hidden="true">
+          <div class="loop-span" style:left={`${100 * markerA / progressMax}%`}
+            style:width={`${loop ? 100 * (loop.endMs - markerA) / progressMax : 0}%`}>
+            <span class="mark-a">A</span>
+            {#if loop}<span class="mark-b">B</span>{/if}
+          </div>
+        </div>
+      {/if}
+    </div>
     <span class="playback-time">{formatTime(playback.durationMs)}</span>
   </div>
 

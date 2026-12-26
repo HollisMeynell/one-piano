@@ -6,6 +6,7 @@
   export let sources;
   export let controls;
   export let lights;
+  const { labels, binding } = controls;
 
   let canvas;
   let scroller;
@@ -45,21 +46,25 @@
           class:web={sources.get(key.note)?.source === 'web'}
           class:physical={sources.get(key.note)?.source === 'physical'}
           class:lights-unavailable={!lights}
+          class:binding={$binding?.id === key.note}
           style={`--key-left: ${key.left}%; --key-width: ${key.width}%`}
           data-control-kind="key"
           data-note={key.note}
           aria-label={`${key.name}, MIDI ${key.note}${sources.has(key.note) ? ', 已按下' : ''}`}
           aria-pressed={sources.has(key.note)}
-          title={`${key.name} / MIDI ${key.note}`}
+          title={`${key.name} / MIDI ${key.note} / ${$labels.get(key.note) ?? '右键绑定'}`}
           on:pointerdown={(event) => controls.pointerDown(event, 'key', key.note)}
           on:pointermove={controls.pointerMove}
           on:lostpointercapture={controls.pointerEnd}
           on:keydown={(event) => controls.keyboardDown(event, 'key', key.note)}
           on:keyup={(event) => controls.keyboardUp(event, 'key', key.note)}
           on:blur={() => controls.releaseKeyboard('key', key.note)}
-          on:contextmenu={(event) => event.preventDefault()}
+          on:contextmenu={(event) => controls.bindShortcut(event, key.note, key.name)}
         >
           <span class="key-light" aria-hidden="true"></span>
+          {#if $labels.has(key.note)}
+            <span class="key-shortcut">{$labels.get(key.note)}</span>
+          {/if}
           {#if key.label}
             <span class="key-note" aria-hidden="true">{key.label}</span>
           {/if}

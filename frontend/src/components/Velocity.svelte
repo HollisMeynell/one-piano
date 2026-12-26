@@ -22,9 +22,9 @@
   <span class="dial" style={`--angle: ${(value - 1) * 270 / 126}deg`}
     on:pointerdown={begin} on:pointermove={adjust}
     on:lostpointercapture={() => drag = null} on:contextmenu={(event) => event.preventDefault()}>
-    <input type="range" min="1" max="127" bind:this={input} bind:value aria-label="网页按键力度" />
+    <input type="range" min="1" max="127" bind:this={input} bind:value aria-label="电脑键盘力度" />
   </span>
-  力度 {value}
+  键盘力度 {value}
 </div>
 
 <style>
